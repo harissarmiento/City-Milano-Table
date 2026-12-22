@@ -49,19 +49,40 @@ import {
 } from "@/lib/format";
 import { buildHud } from "@/lib/hud";
 import { parseOrder } from "@/lib/parser";
+import { apiUrl, enqueue, readQueue, shouldQueue, syncBase, writeQueue } from "@/lib/remote";
 import { COURSES, type CatalogItem, type CourseId, type FloorState, type Gesture, type OrderItem, type PaneFocus } from "@/lib/types";
 
 const CACHE = "city-milano-floor";
+const SEARCH_KEY = "city-milano-search";
 
 type ServerFloor = FloorState & { serverNow: number };
 
-async function request(url: string, method: string, body?: unknown): Promise<ServerFloor> {
-  const response = await fetch(url, {
+function savedDiet(value: unknown): ActiveDiet {
+  if (!value || typeof value !== "object") return EMPTY_DIET;
+  const raw = value as { avoid?: unknown; vegan?: unknown; vegetarian?: unknown };
+  const avoid = Array.isArray(raw.avoid)
+    ? [...new Set(raw.avoid.map((item) => Math.trunc(Number(item))).filter((item) => item >= 1 && item <= 14))].sort((a, b) => a - b)
+    : [];
+  return { avoid, vegan: Boolean(raw.vegan), vegetarian: Boolean(raw.vegetarian) };
+}
+
+async function request(path: string, method: string, body?: unknown): Promise<ServerFloor> {
+  const remote = method !== "GET" && syncBase() !== "";
+  if (remote && readQueue().length > 0) {
+    enqueue({ method, path, body });
+    throw new Error("queued");
+  }
+  if (remote) enqueue({ method, path, body });
+  const response = await fetch(apiUrl(path), {
     method,
-    headers: body ? { "content-type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) {
+    if (remote && !shouldQueue(response.status)) writeQueue(readQueue().slice(0, -1));
+    throw new Error(await response.text());
+  }
+  if (remote) writeQueue(readQueue().slice(0, -1));
   return response.json() as Promise<ServerFloor>;
 }
 
@@ -87,7 +108,8 @@ export default function App() {
   const [offset, setOffset] = useState(0);
   const [battery, setBattery] = useState<number | null>(null);
   const [glassesOn, setGlassesOn] = useState(false);
-  const [online, setOnline] = useState(true);
+  const [online, setOnline] = useState(() => syncBase() === "");
+  const [searchReady, setSearchReady] = useState(false);
   const [badge, setBadge] = useState("");
   const [tab, setTab] = useState<"floor" | "glasses" | "install">("floor");
   const [settings, setSettings] = useState(false);
@@ -128,24 +150,79 @@ export default function App() {
   layoutRef.current = layout;
 
   useEffect(() => {
-    const cached = localStorage.getItem(CACHE);
-    if (cached) setFloor(ensureFloor(JSON.parse(cached) as FloorState));
+    try {
+      const cached = localStorage.getItem(CACHE);
+      if (cached) setFloor(ensureFloor(JSON.parse(cached) as FloorState));
+    } catch {
+      /* keep the empty floor */
+    }
     const onMinute = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(onMinute);
   }, []);
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SEARCH_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as { query?: unknown; diet?: unknown; hideRed?: unknown; browse?: unknown; selected?: unknown };
+        if (typeof saved.query === "string") setQuery(saved.query.slice(0, 200));
+        if ("diet" in saved) setDiet(savedDiet(saved.diet));
+        if (typeof saved.hideRed === "boolean") setHideRed(saved.hideRed);
+        if (saved.browse === "all" || COURSES.some((course) => course.id === saved.browse)) setBrowse(saved.browse as CourseId | "all");
+        const tableId = Math.trunc(Number(saved.selected));
+        if (tableId >= 1 && tableId <= 30) setSelected(tableId);
+      }
+    } catch {
+      /* keep the blank search */
+    }
+    setSearchReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!searchReady) return;
+    localStorage.setItem(SEARCH_KEY, JSON.stringify({ query, diet, hideRed, browse, selected }));
+  }, [searchReady, query, diet, hideRed, browse, selected]);
+
+  useEffect(() => {
     let stop = false;
+    const apply = (data: ServerFloor) => {
+      if (stop) return;
+      const next = ensureFloor(data);
+      setFloor(next);
+      setOffset(data.serverNow - Date.now());
+      setOnline(true);
+      localStorage.setItem(CACHE, JSON.stringify(next));
+    };
     const pull = async () => {
       if (inflight.current > 0) return;
+      const queued = syncBase() ? readQueue() : [];
+      if (queued.length > 0) {
+        const op = queued[0];
+        try {
+          const response = await fetch(apiUrl(op.path), {
+            method: op.method,
+            headers: op.body === undefined ? undefined : { "content-type": "application/json" },
+            body: op.body === undefined ? undefined : JSON.stringify(op.body),
+          });
+          if (!response.ok) throw new Error(String(response.status));
+          writeQueue(queued.slice(1));
+          if (stop) return;
+          if (queued.length > 1) {
+            setOnline(true);
+            return;
+          }
+          const fresh = await fetch(apiUrl("/api/tables"));
+          if (!fresh.ok) throw new Error(String(fresh.status));
+          apply((await fresh.json()) as ServerFloor);
+        } catch {
+          if (!stop) setOnline(false);
+        }
+        return;
+      }
       try {
-        const data = await request("/api/tables", "GET");
-        if (stop) return;
-        const next = ensureFloor(data);
-        setFloor(next);
-        setOffset(data.serverNow - Date.now());
-        setOnline(true);
-        localStorage.setItem(CACHE, JSON.stringify(next));
+        const response = await fetch(apiUrl("/api/tables"));
+        if (!response.ok) throw new Error(String(response.status));
+        apply((await response.json()) as ServerFloor);
       } catch {
         if (!stop) setOnline(false);
       }
@@ -180,7 +257,7 @@ export default function App() {
         getLayout: () => layoutRef.current,
       });
       void mod.pushHud(layoutRef.current);
-    });
+    }).catch(() => undefined);
     return () => {
       dead = true;
       disconnect();
@@ -188,7 +265,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void import("@/lib/glasses").then((mod) => mod.pushHud(layout));
+    void import("@/lib/glasses").then((mod) => mod.pushHud(layout)).catch(() => undefined);
   }, [layout]);
 
   useEffect(() => {
@@ -479,7 +556,7 @@ export default function App() {
     recognition.onend = () => setListening(false);
     setListening(true);
     recognition.start();
-    void import("@/lib/glasses").then((mod) => mod.setGlassesMic(true));
+    void import("@/lib/glasses").then((mod) => mod.setGlassesMic(true)).catch(() => undefined);
   }
 
   const quote = quotedWeight();
@@ -496,7 +573,9 @@ export default function App() {
           <p>Computer floor, live on Even G2</p>
         </div>
         <div className="top-actions">
-          <span className={online ? "sync on" : "sync off"}>{online ? "Live" : "Offline cache"}{glassesOn ? " · G2" : ""}</span>
+          <span className={online ? "sync on" : "sync off"} role="status" title={online ? undefined : "Tables, orders and search stay in this browser"}>
+            {online ? (syncBase() ? "Syncing" : "Live") : "Not syncing"}{glassesOn ? " · G2" : ""}
+          </span>
           <button className={listening ? "solid" : "ghost"} onClick={startVoice}>{listening ? "Listening…" : "Voice"}</button>
           <button className="ghost" onClick={() => setSettings(true)}>Settings</button>
         </div>

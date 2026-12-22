@@ -8,6 +8,7 @@
     "start": "next start",
     "test": "tsx --test tests/*.ts",
     "pack:web": "vite build",
+    "pages": "vite build",
     "pack:ehpk": "vite build && evenhub pack app.json dist -o public/city-milano-tables.ehpk --sdk-ver 0.0.16"
   },
   "dependencies": {

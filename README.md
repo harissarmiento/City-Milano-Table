@@ -11,6 +11,12 @@ npm run dev
 
 Open the printed local address. The floor is stored in Postgres when `DATABASE_URL` is set, and in a local database otherwise.
 
+## GitHub Pages
+
+`npm run pages` writes a static copy to `docs/`. Asset paths are relative. On https://harissarmiento.github.io/City-Milano-Table/ the floor, orders, and search stay in the browser. The page syncs with https://city-milano-tables.apps.grok.bot when that server answers, and shows **Not syncing** when it does not.
+
+GitHub Pages setting, if it is not already on: Settings → Pages → Deploy from a branch → Branch `main` → Folder `/docs`.
+
 ## Glasses
 
 1. Deploy or open this site.

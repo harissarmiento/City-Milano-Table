@@ -57,9 +57,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
 .brand p { margin: 0; color: var(--muted); font-size: 13px; }
 .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.sync { font-size: 13px; color: var(--muted); }
-.sync.on { color: var(--green); }
-.sync.off { color: var(--unsafe-line); }
+.sync { font-size: 13px; font-weight: 800; border-radius: 999px; padding: 6px 10px; border: 1px solid var(--line); }
+.sync.on { color: #10200c; background: var(--green); border-color: var(--green); }
+.sync.off { color: var(--unsafe-ink); background: var(--unsafe); border-color: var(--unsafe-line); }
 
 .tabs { display: flex; gap: 6px; padding: 10px 16px 0; }
 .tabs button, .ghost, .solid, .danger {

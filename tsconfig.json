@@ -30,6 +30,7 @@
     }
   },
   "include": [
+    "middleware.ts",
     "app/**/*.ts",
     "app/**/*.tsx",
     "next-env.d.ts",

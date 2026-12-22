@@ -1,0 +1,24 @@
+{
+  "package_id": "com.citymilano.tables",
+  "name": "City Milano Tables",
+  "version": "1.0.0",
+  "edition": "202601",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "g2-microphone",
+      "desc": "Listen for spoken table orders on the glasses microphones"
+    },
+    {
+      "name": "phone-microphone",
+      "desc": "Listen for spoken table orders on the phone microphone"
+    },
+    {
+      "name": "network",
+      "desc": "Sync the floor with City Milano Tables and optional speech transcription",
+      "whitelist": ["https://api.groq.com", "https://api.openai.com"]
+    }
+  ],
+  "supported_languages": ["en", "it"]
+}

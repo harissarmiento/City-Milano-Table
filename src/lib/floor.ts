@@ -170,6 +170,16 @@ export function removeItem(floor: FloorState, tableId: number, itemId: string): 
   }));
 }
 
+export function reservedTables(tables: TableState[]): TableState[] {
+  return tables
+    .filter((table) => table.status === "reserved")
+    .sort((left, right) => {
+      const leftTime = left.reservation?.arrival?.trim() || "99:99";
+      const rightTime = right.reservation?.arrival?.trim() || "99:99";
+      return leftTime.localeCompare(rightTime) || left.id - right.id;
+    });
+}
+
 export function tableIsBusy(table: TableState): boolean {
   return table.status !== "empty" || table.items.length > 0 || table.reservation != null;
 }

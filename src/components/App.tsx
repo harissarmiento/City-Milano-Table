@@ -28,6 +28,7 @@ import {
   pauseTimer,
   removeItem,
   reserveTable,
+  reservedTables,
   resetTimer,
   resumeTimer,
   seatGuest,
@@ -612,6 +613,19 @@ export default function App() {
     void import("@/lib/glasses").then((mod) => mod.setGlassesMic(true)).catch(() => undefined);
   }
 
+  const reserved = reservedTables(floor.tables);
+  const openTables = floor.tables.filter((entry) => entry.status !== "reserved");
+
+  function openTable(id: number) {
+    setSelected(id);
+    setOrderScroll(0);
+    setFocus("tables");
+    setSeatEditor(null);
+    setPartyMove(false);
+    setPartyConfirm(null);
+    setClearAsk(null);
+  }
+
   const quote = quotedWeight();
   const grouped = COURSES.map((course) => ({
     ...course,
@@ -684,16 +698,32 @@ export default function App() {
       </nav>
       {tab === "floor" && (
         <main className="workspace">
-          <aside className="panel">
-            <h2>Tables</h2>
-            <div className="tables">
-              {floor.tables.map((entry) => (
-                <button key={entry.id} className={`table-btn${entry.id === selected ? " on" : ""}${entry.status === "occupied" ? " occupied" : ""}${entry.status === "reserved" ? " reserved" : ""}`} onClick={() => { setSelected(entry.id); setOrderScroll(0); setFocus("tables"); setSeatEditor(null); setPartyMove(false); setPartyConfirm(null); setClearAsk(null); }}>
-                  <strong>T{entry.id} {entry.status === "occupied" ? "✅" : entry.status === "reserved" ? "❌" : ""}</strong>
-                  <small>{entry.status === "occupied" ? formatTimer(elapsedMs(entry, clock)) : entry.reservation?.arrival || ""}</small>
-                </button>
-              ))}
-            </div>
+          <aside className="panel floor-list">
+            <section className="reserve-block" aria-labelledby="reservations-heading">
+              <h2 id="reservations-heading">Reservations</h2>
+              {reserved.length === 0 ? <p className="legend">No reservations</p> : (
+                <div className="reservations">
+                  {reserved.map((entry) => (
+                    <button key={entry.id} className={`reserve-btn${entry.id === selected ? " on" : ""}`} onClick={() => openTable(entry.id)}>
+                      <strong>❌ T{entry.id}</strong>
+                      <span className="reserve-name">{entry.reservation?.name?.trim() || "No name"}</span>
+                      <time>{entry.reservation?.arrival?.trim() || "—"}</time>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+            <section aria-labelledby="tables-heading">
+              <h2 id="tables-heading">Tables</h2>
+              <div className="tables">
+                {openTables.map((entry) => (
+                  <button key={entry.id} className={`table-btn${entry.id === selected ? " on" : ""}${entry.status === "occupied" ? " occupied" : ""}`} onClick={() => openTable(entry.id)}>
+                    <strong>T{entry.id} {entry.status === "occupied" ? "✅" : ""}</strong>
+                    <small>{entry.status === "occupied" ? formatTimer(elapsedMs(entry, clock)) : ""}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
           </aside>
           <section className="panel">
             <div className="hero">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addItem, emptyFloor, moveItem, moveParty, reserveTable, seatGuest, tableById } from "../src/lib/floor";
+import { addItem, emptyFloor, moveItem, moveParty, reserveTable, reservedTables, seatGuest, tableById } from "../src/lib/floor";
 import { itemLine, quoteWeight, seatBadge } from "../src/lib/format";
 import type { OrderItem } from "../src/lib/types";
 
@@ -70,4 +70,15 @@ test("merging onto a busy table keeps that table's timer", () => {
   assert.equal(dest?.seatedAt, 2_000);
   assert.equal(dest?.items.map((item) => item.id).join(","), "other,steak");
   assert.equal(tableById(moved, 1)?.status, "empty");
+});
+
+test("reserved tables sort by arrival and skip seated tables", () => {
+  let floor = reserveTable(emptyFloor(), 8, { name: "Late", arrival: "21:00" });
+  floor = reserveTable(floor, 2, { name: "Early", arrival: "18:30" });
+  floor = reserveTable(floor, 4, { name: "No time", arrival: "" });
+  floor = seatGuest(floor, 6, 1_000);
+  floor = reserveTable(floor, 6, { name: "Seated", arrival: "17:00" });
+  const reserved = reservedTables(floor.tables);
+  assert.equal(reserved.map((table) => table.id).join(","), "2,8,4");
+  assert.equal(reserved[0]?.reservation?.name, "Early");
 });

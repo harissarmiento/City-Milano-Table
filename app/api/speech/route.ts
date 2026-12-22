@@ -1,3 +1,5 @@
+import { allowSpeech, requirePasscode } from "@/lib/passcode";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -7,6 +9,10 @@ const ENDPOINTS = {
 } as const;
 
 export async function POST(request: Request) {
+  const denied = requirePasscode(request);
+  if (denied) return denied;
+  const limited = allowSpeech(request);
+  if (limited) return limited;
   const provider = request.headers.get("x-speech-provider");
   const key = request.headers.get("x-speech-key")?.trim() ?? "";
   if ((provider !== "groq" && provider !== "openai") || key.length < 8 || key.length > 300) {

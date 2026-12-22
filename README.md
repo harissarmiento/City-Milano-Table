@@ -11,6 +11,8 @@ npm run dev
 
 Open the printed local address. The floor is stored in Postgres when `DATABASE_URL` is set, and in a local database otherwise.
 
+The table and speech routes require the `APP_PASSCODE` server secret. Each device asks for it once and remembers it. The routes stay closed if that secret is missing.
+
 ## GitHub Pages
 
 `npm run pages` writes a static copy to `docs/`. Asset paths are relative. On https://harissarmiento.github.io/City-Milano-Table/ the floor, orders, and search stay in the browser. The page syncs with https://city-milano-tables.apps.grok.bot when that server answers, and shows **Not syncing** when it does not.

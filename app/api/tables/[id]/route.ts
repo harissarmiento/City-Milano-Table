@@ -10,6 +10,7 @@ import {
   seatGuest,
 } from "@/lib/floor";
 import { mutateFloor } from "@/lib/floor-store";
+import { requirePasscode } from "@/lib/passcode";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 type Body = { action?: string; name?: string; arrival?: string; to?: number; mode?: string };
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = requirePasscode(request);
+  if (denied) return denied;
   const id = readTableId((await context.params).id);
   if (id == null) return jsonError("Table must be 1–30");
   const body = (await request.json().catch(() => null)) as Body | null;
@@ -50,7 +53,9 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   return Response.json({ ...floor, serverNow: now });
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = requirePasscode(request);
+  if (denied) return denied;
   const id = readTableId((await context.params).id);
   if (id == null) return jsonError("Table must be 1–30");
   const now = Date.now();

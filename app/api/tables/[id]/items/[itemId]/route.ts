@@ -2,12 +2,15 @@ import { jsonError, readTableId } from "@/lib/api-guard";
 import { isCourse, moveItem, removeItem, updateItem } from "@/lib/floor";
 import { normalizePositions } from "@/lib/format";
 import { mutateFloor } from "@/lib/floor-store";
+import { requirePasscode } from "@/lib/passcode";
 import type { OrderItem } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string; itemId: string }> }) {
+  const denied = requirePasscode(request);
+  if (denied) return denied;
   const params = await context.params;
   const id = readTableId(params.id);
   if (id == null) return jsonError("Table must be 1–30");
@@ -30,7 +33,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   return Response.json({ ...floor, serverNow: now });
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string; itemId: string }> }) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string; itemId: string }> }) {
+  const denied = requirePasscode(request);
+  if (denied) return denied;
   const params = await context.params;
   const id = readTableId(params.id);
   if (id == null) return jsonError("Table must be 1–30");

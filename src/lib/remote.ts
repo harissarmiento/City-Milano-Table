@@ -43,8 +43,32 @@ export function enqueue(op: PendingOp, storage: Store = browserStore()) {
   writeQueue([...readQueue(storage), op], storage);
 }
 
+export const PASS_KEY = "city-milano-pass";
+
+export function rememberedPasscode(): string {
+  try {
+    return localStorage.getItem(PASS_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function rememberPasscode(value: string) {
+  localStorage.setItem(PASS_KEY, value);
+}
+
+export function forgetPasscode() {
+  localStorage.removeItem(PASS_KEY);
+}
+
+export function passcodeHeaders(body?: unknown): Record<string, string> {
+  const headers: Record<string, string> = { "x-app-passcode": rememberedPasscode() };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return headers;
+}
+
 export function shouldQueue(status: number | null): boolean {
-  return status == null || status === 401 || status === 403 || status >= 500;
+  return status == null || status === 403 || status >= 500;
 }
 
 function isOp(value: unknown): value is PendingOp {

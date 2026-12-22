@@ -49,7 +49,7 @@ import {
 } from "@/lib/format";
 import { buildHud } from "@/lib/hud";
 import { parseOrder } from "@/lib/parser";
-import { apiUrl, enqueue, readQueue, shouldQueue, syncBase, writeQueue } from "@/lib/remote";
+import { apiUrl, enqueue, forgetPasscode, passcodeHeaders, readQueue, rememberPasscode, rememberedPasscode, shouldQueue, syncBase, writeQueue } from "@/lib/remote";
 import { COURSES, type CatalogItem, type CourseId, type FloorState, type Gesture, type OrderItem, type PaneFocus } from "@/lib/types";
 
 const CACHE = "city-milano-floor";
@@ -75,12 +75,14 @@ async function request(path: string, method: string, body?: unknown): Promise<Se
   if (remote) enqueue({ method, path, body });
   const response = await fetch(apiUrl(path), {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers: passcodeHeaders(body),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
     if (remote && !shouldQueue(response.status)) writeQueue(readQueue().slice(0, -1));
-    throw new Error(await response.text());
+    const error = new Error(await response.text()) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
   if (remote) writeQueue(readQueue().slice(0, -1));
   return response.json() as Promise<ServerFloor>;
@@ -110,6 +112,9 @@ export default function App() {
   const [glassesOn, setGlassesOn] = useState(false);
   const [online, setOnline] = useState(() => syncBase() === "");
   const [searchReady, setSearchReady] = useState(false);
+  const [gate, setGate] = useState<"checking" | "locked" | "open">("checking");
+  const [passDraft, setPassDraft] = useState("");
+  const [passError, setPassError] = useState("");
   const [badge, setBadge] = useState("");
   const [tab, setTab] = useState<"floor" | "glasses" | "install">("floor");
   const [settings, setSettings] = useState(false);
@@ -150,6 +155,35 @@ export default function App() {
   layoutRef.current = layout;
 
   useEffect(() => {
+    let stop = false;
+    const saved = rememberedPasscode();
+    if (!saved) {
+      setGate("locked");
+      return;
+    }
+    void fetch(apiUrl("/api/unlock"), { method: "POST", headers: { "x-app-passcode": saved } }).then((response) => {
+      if (stop) return;
+      if (response.ok) {
+        setGate("open");
+        return;
+      }
+      if (response.status === 503) {
+        setPassError("Passcode is not configured on the server.");
+        setGate("locked");
+        return;
+      }
+      forgetPasscode();
+      setPassError(response.status === 429 ? "Too many attempts. Try again later." : "Enter the passcode again.");
+      setGate("locked");
+    }).catch(() => {
+      if (!stop) setGate("open");
+    });
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  useEffect(() => {
     try {
       const cached = localStorage.getItem(CACHE);
       if (cached) setFloor(ensureFloor(JSON.parse(cached) as FloorState));
@@ -184,6 +218,7 @@ export default function App() {
   }, [searchReady, query, diet, hideRed, browse, selected]);
 
   useEffect(() => {
+    if (gate !== "open") return;
     let stop = false;
     const apply = (data: ServerFloor) => {
       if (stop) return;
@@ -201,9 +236,13 @@ export default function App() {
         try {
           const response = await fetch(apiUrl(op.path), {
             method: op.method,
-            headers: op.body === undefined ? undefined : { "content-type": "application/json" },
+            headers: passcodeHeaders(op.body),
             body: op.body === undefined ? undefined : JSON.stringify(op.body),
           });
+          if (response.status === 401) {
+            forgetPasscode();
+            setGate("locked");
+          }
           if (!response.ok) throw new Error(String(response.status));
           writeQueue(queued.slice(1));
           if (stop) return;
@@ -211,7 +250,11 @@ export default function App() {
             setOnline(true);
             return;
           }
-          const fresh = await fetch(apiUrl("/api/tables"));
+          const fresh = await fetch(apiUrl("/api/tables"), { headers: passcodeHeaders() });
+          if (fresh.status === 401) {
+            forgetPasscode();
+            setGate("locked");
+          }
           if (!fresh.ok) throw new Error(String(fresh.status));
           apply((await fresh.json()) as ServerFloor);
         } catch {
@@ -220,7 +263,11 @@ export default function App() {
         return;
       }
       try {
-        const response = await fetch(apiUrl("/api/tables"));
+        const response = await fetch(apiUrl("/api/tables"), { headers: passcodeHeaders() });
+        if (response.status === 401) {
+          forgetPasscode();
+          setGate("locked");
+        }
         if (!response.ok) throw new Error(String(response.status));
         apply((await response.json()) as ServerFloor);
       } catch {
@@ -233,7 +280,7 @@ export default function App() {
       stop = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [gate]);
 
   useEffect(() => {
     const current = tableById(floor, selected);
@@ -246,6 +293,7 @@ export default function App() {
   }, [layout.scroll, orderScroll]);
 
   useEffect(() => {
+    if (gate !== "open") return;
     let disconnect: () => void = () => undefined;
     let dead = false;
     void import("@/lib/glasses").then((mod) => {
@@ -262,7 +310,7 @@ export default function App() {
       dead = true;
       disconnect();
     };
-  }, []);
+  }, [gate]);
 
   useEffect(() => {
     void import("@/lib/glasses").then((mod) => mod.pushHud(layout)).catch(() => undefined);
@@ -356,7 +404,12 @@ export default function App() {
       setOffset(data.serverNow - Date.now());
       setOnline(true);
       localStorage.setItem(CACHE, JSON.stringify(next));
-    } catch {
+    } catch (error) {
+      const status = error && typeof error === "object" && "status" in error ? Number((error as { status?: number }).status) : 0;
+      if (status === 401) {
+        forgetPasscode();
+        setGate("locked");
+      }
       setOnline(false);
     } finally {
       inflight.current -= 1;
@@ -564,6 +617,48 @@ export default function App() {
     ...course,
     items: sortItems(table.items.filter((item) => item.course === course.id)),
   })).filter((course) => course.items.length > 0);
+
+  async function unlock(event: { preventDefault: () => void }) {
+    event.preventDefault();
+    const code = passDraft.trim();
+    if (!code) {
+      setPassError("Enter the passcode.");
+      return;
+    }
+    setPassError("");
+    try {
+      const response = await fetch(apiUrl("/api/unlock"), { method: "POST", headers: { "x-app-passcode": code } });
+      if (response.ok) {
+        rememberPasscode(code);
+        setPassDraft("");
+        setGate("open");
+        return;
+      }
+      if (response.status === 429) setPassError("Too many attempts. Try again later.");
+      else if (response.status === 503) setPassError("Passcode is not configured on the server.");
+      else setPassError("Wrong passcode.");
+    } catch {
+      setPassError("The live app must be reachable once to unlock this device.");
+    }
+  }
+
+  if (gate !== "open") {
+    return (
+      <main className="lock">
+        <form className="panel" onSubmit={(event) => { void unlock(event); }}>
+          <h1>City Milano Tables</h1>
+          <p>{gate === "checking" ? "Checking this device…" : "Enter the passcode once on this device."}</p>
+          {gate === "locked" && (
+            <>
+              <input aria-label="Passcode" inputMode="numeric" autoComplete="off" type="password" value={passDraft} onChange={(event) => setPassDraft(event.target.value)} />
+              <button className="solid" type="submit">Unlock</button>
+            </>
+          )}
+          {passError && <p className="lock-error" role="alert">{passError}</p>}
+        </form>
+      </main>
+    );
+  }
 
   return (
     <div className="app">
